@@ -93,6 +93,7 @@ public sealed class DeliriumMirrorEncounter
         [System.Text.Json.Serialization.JsonIgnore] public byte[]? LastTiles;
         [System.Text.Json.Serialization.JsonIgnore] public bool TilesDirty;
         [System.Text.Json.Serialization.JsonIgnore] public bool Spawning;
+        [System.Text.Json.Serialization.JsonIgnore] public GameArea? RetiredArea;
 
         public void EnsureRewardArrays()
         {
@@ -772,6 +773,12 @@ public sealed class DeliriumMirrorEncounter
             return;
         }
 
+        if (stage == MirrorStage.Ended)
+        {
+            // Re-entry can restore a surviving body under a different id, including in maps ended on an older build.
+            await RetireMirrorMonsters(player, state);
+            return;
+        }
         if (stage != MirrorStage.Active) return;
 
         bool playerPaused = player.Paused;
@@ -1157,13 +1164,14 @@ public sealed class DeliriumMirrorEncounter
                 counts = [.. state.RewardCounts];
                 splinters = state.Splinters;
                 kills = state.Kills;
-                state.Monsters.Clear();
                 SaveLocked(player, state);
                 snap = BuildSnapshotLocked(player, state);
             }
         }
         finally { state.Gate.Release(); }
 
+        // The client fades out these bodies with the fog. Retire them first so they cannot attack after they disappear.
+        await RetireMirrorMonsters(player, state);
         var hideTimer = InstanceTimers.HideMissionTimer(InstanceTimers.MissionTimerType.Affliction);
         if (AfflictionRuleset.FogEnvironmentRow is { } fogRow)
             await AreaEnvironments.Clear(player, "delirium", -2f, "0x00df blend out Delirium fog", fallbackRows: [fogRow]);
@@ -1183,6 +1191,54 @@ public sealed class DeliriumMirrorEncounter
         foreach (var peer in Clients(player))
             await PlayerOf(peer).Tell($"{reason} ({loot.Count} reward item(s) dropped.)");
         _context.Log($"Delirium Mirror {player.Layout.Id} ended (byPlayer={byPlayer}): {kills} kills, {loot.Count} reward items");
+    }
+
+    async Task RetireMirrorMonsters(Player player, MirrorState state)
+    {
+        var area = player.Area;
+        HashSet<uint> ids;
+        HashSet<string> bosses;
+        bool spawnedPacks;
+        lock (state)
+        {
+            if (ReferenceEquals(state.RetiredArea, area)) return;
+            state.RetiredArea = area;
+            ids = new(state.Monsters);
+            bosses = new(state.SpawnedBosses, StringComparer.Ordinal);
+            spawnedPacks = state.Spawned > 0 || state.PodSpawned > 0;
+            state.Monsters.Clear();
+            SaveLocked(player, state);
+        }
+
+        bool IsMirrorVariety(string? id) => id is not null && (bosses.Contains(id)
+            || spawnedPacks && id.StartsWith("Metadata/Monsters/LeagueAffliction/", StringComparison.Ordinal)
+                && DeliriumMonsterIds.Contains(id[(id.LastIndexOf('/') + 1)..]));
+
+        using (ProjectileMutation(player, advance: false))
+        {
+            // Saved bodies can come back with new ids or be held back until approached. Spawned mirror monsters do
+            // not belong to any of the ordinary population's numbered packs.
+            player.Instance.World.HeldBackMonsters.RemoveAll(saved => !saved.Planned && saved.Hostile && saved.PackId == 0
+                && IsMirrorVariety(Monsters.Find(saved.Variety.ToString())?.Id));
+            foreach (var (id, monster) in area.Monsters)
+                if (monster.OriginallyHostile && !monster.Dead && monster.PackId == 0 && IsMirrorVariety(monster.Variety?.Id))
+                    ids.Add(id);
+
+            // A summon belongs to the encounter even if its variety is shared with other content.
+            bool added;
+            do
+            {
+                added = false;
+                foreach (var (id, monster) in area.Monsters)
+                    if (monster.OriginallyHostile && !monster.Dead && monster.SummonerId is uint parent && ids.Contains(parent))
+                        added |= ids.Add(id);
+            } while (added);
+            ids.RemoveWhere(id => !area.Monsters.TryGetValue(id, out var monster) || monster.Dead || monster.Life == 0);
+        }
+
+        if (ids.Count == 0) return;
+        await CampaignBossHelpers.RetireMonsters(player, ids);
+        _context.Log($"Delirium Mirror {player.Layout.Id} retired {ids.Count} lingering monster(s) after the fog ended");
     }
 
     Task SpawnPack(Player player, MirrorState state) => SpawnPackAt(player, state, null, null);

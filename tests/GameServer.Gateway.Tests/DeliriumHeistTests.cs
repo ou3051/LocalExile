@@ -530,8 +530,30 @@ public class DeliriumHeistTests
             await encounter.OnTick(peer1.Player, 0.25);
 
             // End encounter via skip request so EndEncounter broadcasts hide-timer, fog-out, and ended snapshot.
+            var survivors = peer1.Player.Area.Monsters.Where(m => m.Value.OriginallyHostile && !m.Value.Dead)
+                .ToDictionary(m => m.Key, m => m.Value);
+            Assert.Contains(survivors.Values, m => m.Variety?.Id == SimulacrumRules.Kosis);
+            Assert.Contains(survivors.Values, m => m.Variety?.Id == SimulacrumRules.Omniphobia);
+            var nativeVariety = Game.Monsters.Find("Metadata/Monsters/Skeletons/SkeletonMelee")!;
+            var kosisVariety = Game.Monsters.Find(SimulacrumRules.Kosis)!;
+            var awaitingRestore = new SavedMonster(kosisVariety.Row, 70, MonsterRarity.Unique, true, 95, 45, 100);
+            var waitingNative = new SavedMonster(nativeVariety.Row, 70, MonsterRarity.Normal, true, 96, 45, 100);
+            instance.World.HeldBackMonsters.AddRange([awaitingRestore, waitingNative]);
+            uint nativeId = await Game.SpawnMonster(peer1.Player, nativeVariety, 70, MonsterRarity.Normal,
+                layout.SpawnX, layout.SpawnY, unrisen: false);
+            Assert.True(peer1.Player.Area.Monsters.ContainsKey(nativeId));
             await encounter.OnEndRequested(peer1.Player);
             Assert.Equal(DeliriumMirrorEncounter.MirrorStage.Ended, state.Stage);
+            Assert.Empty(state.Monsters);
+            Assert.All(survivors, pair =>
+            {
+                Assert.True(pair.Value.Dead);
+                Assert.False(peer1.Player.Area.Monsters.ContainsKey(pair.Key));
+                Assert.False(instance.World.MonsterOrigins.ContainsKey(pair.Key));
+            });
+            Assert.True(peer1.Player.Area.Monsters.ContainsKey(nativeId));
+            Assert.DoesNotContain(awaitingRestore, instance.World.HeldBackMonsters);
+            Assert.Contains(waitingNative, instance.World.HeldBackMonsters);
 
             peer1.Player.Closed = true;
             peer2.Player.Closed = true;
