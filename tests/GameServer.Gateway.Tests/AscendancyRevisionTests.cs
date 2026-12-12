@@ -3,6 +3,40 @@ using System.Text.Json;
 public sealed class AscendancyRevisionTests
 {
     [Fact]
+    public void An_operator_budget_allows_ten_connected_points_and_survives_build_replacement()
+    {
+        var catalog = new AscendancyCatalog();
+        var identity = new AscendancyIdentity(AscendancyFamily.Normal, "Deadeye", AscendancyCatalog.Revision);
+        var definition = Assert.Single(catalog.Definitions, d => d.Identity == identity);
+        var reachable = new HashSet<ushort> { definition.StartNode };
+        var queue = new Queue<ushort>();
+        queue.Enqueue(definition.StartNode);
+        var allocation = new List<ushort>();
+        while (queue.TryDequeue(out ushort from) && allocation.Count < 10)
+            foreach (ushort to in definition.Nodes[from].Adjacent)
+                if (definition.Nodes[to].PointCost == 1 && reachable.Add(to))
+                {
+                    queue.Enqueue(to);
+                    allocation.Add(to);
+                    if (allocation.Count == 10) break;
+                }
+        Assert.Equal(10, allocation.Count);
+
+        var original = new AscendancyProgress(definition.Identity, Awards: AscendancyRules.AwardKeys);
+        var boosted = original with { Unknown = new() { [AscendancyProgress.OperatorPointBudgetKey] = JsonSerializer.SerializeToElement(10) } };
+        var rules = new AscendancyRules(catalog);
+        Assert.Throws<AscendancyRuleException>(() => rules.Allocate(definition.BaseClass, original, allocation));
+        var allocated = rules.Allocate(definition.BaseClass, boosted, allocation);
+        Assert.Equal(10, rules.SpentPoints(definition.BaseClass, allocated));
+        Assert.Equal(8, AscendancyRules.PointsFor(allocated.EarnedAwards));
+
+        var plainSave = new CharacterSaves.Save([], MainAscendancy: original);
+        var boostedSave = plainSave with { MainAscendancy = allocated };
+        Assert.Equal(8, CharacterBuildImports.Merge(plainSave, boostedSave).MainAscendancy!.EarnedPoints);
+        Assert.Equal(10, CharacterBuildImports.Merge(boostedSave, plainSave).MainAscendancy!.EarnedPoints);
+    }
+
+    [Fact]
     public void A_save_from_3_29_3b_keeps_its_choice_on_3_29_3c()
     {
         Assert.Equal("3.29.3c", AscendancyCatalog.Revision);

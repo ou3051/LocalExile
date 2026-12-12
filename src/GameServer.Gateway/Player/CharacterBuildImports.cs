@@ -28,6 +28,7 @@ public static class CharacterBuildImports
             throw new InvalidDataException("Invalid character build import result.");
         foreach (var item in save.Inventories.Values.SelectMany(v => v))
             _ = CharacterSaves.FromSaved(item.Item, Program.Items).Payload();
+        save = save with { MainAscendancy = WithOperatorPointBudget(save.MainAscendancy, CharacterSaves.Load(record.Name)?.MainAscendancy) };
         Program.GameLogicOrNull?.ValidateImportedBuild(converted, save);
         string summary = root.GetProperty("Summary").GetString() ?? "";
         string[] warnings = root.GetProperty("Warnings").Deserialize<string[]>() ?? [];
@@ -102,7 +103,8 @@ public static class CharacterBuildImports
         {
             Inventories = inventories, SkillBar = build.SkillBar, Experience = build.Experience, Passives = build.Passives,
             MasteryEffects = build.MasteryEffects, Tattoos = build.Tattoos, TattooKeystones = build.TattooKeystones,
-            ExtraPassivePoints = build.ExtraPassivePoints, ClusterPassives = build.ClusterPassives, MainAscendancy = build.MainAscendancy,
+            ExtraPassivePoints = build.ExtraPassivePoints, ClusterPassives = build.ClusterPassives,
+            MainAscendancy = WithOperatorPointBudget(build.MainAscendancy, current.MainAscendancy),
             Descendancy = build.Descendancy, DescendancyNodes = build.DescendancyNodes,
             PantheonMajor = build.PantheonMajor, PantheonMinor = build.PantheonMinor,
             ActiveAuras = null, PetrifiedBlood = null, Stance = null,
@@ -110,6 +112,20 @@ public static class CharacterBuildImports
             Life = null, Mana = null, VitalsOwner = null, Tutorial = null, StartWeapon = null,
             AttackInPlaceSlots = null, SkillBarMask52 = null,
         };
+    }
+
+    static AscendancyProgress? WithOperatorPointBudget(AscendancyProgress? build, AscendancyProgress? current)
+    {
+        const string key = AscendancyProgress.OperatorPointBudgetKey;
+        if (current?.Unknown is { } saved && saved.TryGetValue(key, out var budget))
+        {
+            var properties = new Dictionary<string, JsonElement>(build?.Unknown ?? []) { [key] = budget };
+            return (build ?? new()) with { Unknown = properties };
+        }
+        if (build?.Unknown?.ContainsKey(key) != true) return build;
+        var remaining = new Dictionary<string, JsonElement>(build.Unknown);
+        remaining.Remove(key);
+        return build with { Unknown = remaining.Count == 0 ? null : remaining };
     }
 
     static Dictionary<string, string>? MergeModuleData(Dictionary<string, string>? current, Dictionary<string, string>? incoming)

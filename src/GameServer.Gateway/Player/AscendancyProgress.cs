@@ -7,10 +7,26 @@ using System.Text.Json.Serialization;
 /// </summary>
 public sealed record AscendancyProgress(AscendancyIdentity? Selection = null, IReadOnlyList<ushort>? Nodes = null, IReadOnlyList<string>? Awards = null)
 {
+    public const string OperatorPointBudgetKey = "OperatorAscendancyPointBudget";
+
     [JsonExtensionData] public Dictionary<string, JsonElement>? Unknown { get; init; }
     [JsonIgnore] public IReadOnlyList<ushort> Allocated => Nodes ?? [];
     [JsonIgnore] public IReadOnlyList<string> EarnedAwards => Awards ?? [];
-    [JsonIgnore] public int EarnedPoints => AscendancyRules.PointsFor(EarnedAwards);
+    [JsonIgnore]
+    public int EarnedPoints
+    {
+        get
+        {
+            int earned = AscendancyRules.PointsFor(EarnedAwards);
+            // An operator can raise a selected character's budget without recording Labyrinth completions.
+            if (Selection is not null && Unknown is not null
+                && Unknown.TryGetValue(OperatorPointBudgetKey, out var value)
+                && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out int budget)
+                && budget is > 0 and <= 10)
+                return Math.Max(earned, budget);
+            return earned;
+        }
+    }
 }
 
 /// <summary>Rejected input or a saved ascendancy this build cannot safely restore; callers must keep the old save.</summary>
@@ -39,7 +55,7 @@ public sealed class AscendancyRules(AscendancyCatalog catalog)
     public AscendancyCatalog.Definition? Validate(byte baseClass, AscendancyProgress? progress)
     {
         progress ??= new();
-        int points = PointsFor(progress.EarnedAwards);
+        int points = progress.EarnedPoints;
         if (progress.Selection is null)
         {
             if (progress.Allocated.Count != 0) throw new AscendancyRuleException("Ascendancy nodes require a selected main ascendancy");
