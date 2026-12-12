@@ -216,6 +216,29 @@ public static partial class MapBeyond
     public static bool CorruptsDrops(Player player, string? varietyId) =>
         BeyondCatalog.IsBeyondVariety(varietyId) && AreaStat(player, Stat.MapBeyondDemonCorruptedDrops) > 0;
 
+    static double TaintedCurrencyFactor(Player player, bool isBoss)
+    {
+        int increased = AreaStat(player, Stat.MapBeyondMonsterTaintedCurrencyQuantityPlusPct)
+            + AreaStat(player, Stat.TaintedCurrencyChancePlusPct)
+            + (isBoss ? AreaStat(player, Stat.MapBeyondBossTaintedCurrencyQuantityPlusPct) : 0);
+        return Math.Max(0, 100 + increased) / 100.0;
+    }
+
+    internal static void AddBossTaintedDrops(DropRoll drop, Random rng)
+    {
+        double factor = TaintedCurrencyFactor(drop.Player, isBoss: true);
+        if (factor <= 0) return;
+
+        // Beyond bosses guarantee several tainted currencies at the unmodified rate.
+        double expected = rng.Next(2, 5) * factor;
+        int rolls = Math.Max(1, (int)expected + (rng.NextDouble() < expected % 1 ? 1 : 0));
+        var items = ItemsFor(drop.Player);
+        int level = Math.Clamp(drop.Monster.Level, 1, 100);
+        for (int i = 0; i < rolls; i++)
+            if (BeyondCatalog.PickTainted(items, level, rng) is { } tainted)
+                drop.Stacks.Add((tainted, 1));
+    }
+
     /// <summary>GameEvents.Drops: Tainted currency, faction Atlas notables, and Beyond quantity / extra currency
     /// modifiers. Early-outs in one string prefix check for non-Beyond kills.</summary>
     public static void Drops(DropRoll drop)
@@ -233,22 +256,9 @@ public static partial class MapBeyond
             drop.Quantity *= Math.Max(0, 100 + bossQty) / 100.0;
 
         // Tainted currency drops.
-        int taintedInc = AreaStat(player, Stat.MapBeyondMonsterTaintedCurrencyQuantityPlusPct)
-            + AreaStat(player, Stat.TaintedCurrencyChancePlusPct)
-            + (isBoss ? AreaStat(player, Stat.MapBeyondBossTaintedCurrencyQuantityPlusPct) : 0);
-        double taintedFactor = Math.Max(0, 100 + taintedInc) / 100.0;
         var items = ItemsFor(player);
         if (isBoss)
-        {
-            // shortcut: server estimate — poewiki confirms Beyond bosses guarantee multiple Tainted currency drops,
-            // but GGG does not publish exact drop-count bounds.
-            double expected = rng.Next(2, 5) * taintedFactor;
-            int rolls = (int)expected + (rng.NextDouble() < expected - (int)expected ? 1 : 0);
-            if (taintedFactor > 0) rolls = Math.Max(1, rolls);
-            for (int i = 0; i < rolls; i++)
-                if (BeyondCatalog.PickTainted(items, level, rng) is { } tainted)
-                    drop.Stacks.Add((tainted, 1));
-        }
+            AddBossTaintedDrops(drop, rng);
         else
         {
             // shortcut: server estimates for non-boss Tainted currency base drop chances (exact retail rates are server-side).
@@ -258,7 +268,7 @@ public static partial class MapBeyond
                 MonsterRarity.Magic => 4.0,
                 _ => 1.5,
             };
-            double chance = baseChance * taintedFactor;
+            double chance = baseChance * TaintedCurrencyFactor(player, isBoss: false);
             int rolls = (int)(chance / 100.0) + (rng.NextDouble() * 100.0 < chance % 100.0 ? 1 : 0);
             for (int i = 0; i < rolls; i++)
                 if (BeyondCatalog.PickTainted(items, level, rng) is { } tainted)

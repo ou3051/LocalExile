@@ -113,10 +113,11 @@ public sealed class BreachWorldHost
         GameEvents.Drops.Add(id, drop =>
         {
             Unstable.OnDrops(drop);
-            Bosses.OnDrops(drop);
             Fortresses.OnDrops(drop);
             Hives.OnDrops(drop);
         });
+        global::Game.EncounterBossRewards.Add(id, Bosses.OnDrops);
+        global::Game.EncounterBossLootReady.Add(id, BreachBosses.UpgradeVruunRings);
         GameEvents.Experience.Add(id, gain =>
         {
             Unstable.OnExperience(gain);

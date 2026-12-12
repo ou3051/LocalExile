@@ -191,6 +191,13 @@ public sealed partial class DeliriumModule : IModule
         GameEvents.PauseChanged.Add(module.Manifest.Id, mirror.OnPauseChanged);
         GameEvents.Packet(AfflictionRuleset.EndEncounterPacketId).Add(module.Manifest.Id, async (player, _) =>
             await mirror.OnEndRequested(player));
+        global::Game.EncounterBossLootSources.Add(module.Manifest.Id, static (_, bossId) =>
+            bossId is SimulacrumRules.Omniphobia or SimulacrumRules.Kosis);
+        global::Game.EncounterBossRewards.Add(module.Manifest.Id, drop =>
+        {
+            if (drop.Monster.VarietyId is SimulacrumRules.Omniphobia or SimulacrumRules.Kosis)
+                mirror.OnDrop(drop);
+        });
         GameEvents.Drops.Add(module.Manifest.Id, (Action<DropRoll>)(drop =>
         {
             if (SimulacrumRules.IsArena((string)drop.Player.Layout.Id)) { drop.Cancel = true; drop.Gold = 0; }

@@ -619,36 +619,25 @@ public sealed class BreachBosses
         return built;
     }
 
-    /// <summary>Aligns with <c>world.db</c> <c>drop_boss_items</c> for Vruun, It That Was Tul, and It That Was Esh:
-    /// <list type="bullet">
-    /// <item>Vruun (<c>WildBreachBoss</c>): lets <c>ItemDrops.BossDrops</c> roll his guaranteed Breach Ring (<c>RingB1..5</c>),
-    /// Hivebrain Gland, and gems, and upgrades any dropped Breach Ring base to Rare via <c>drop.AddTransform</c>.</item>
-    /// <item>Tul &amp; Esh (<c>FallenKnight</c> / <c>HandMage</c>): cancels generic + <c>EncounterJewels</c> drops on both
-    /// kills so neither twin double-drops, and rolls <c>drop_boss_items</c> once when the second twin falls.</item>
-    /// </list>
-    /// </summary>
+    /// <summary>Vruun's guaranteed Breach Ring is rare.</summary>
+    public static void UpgradeVruunRings(Player player, string bossId, List<ItemDrops.Drop> drops)
+    {
+        if (bossId != WildBossId) return;
+        var rolls = RollsFor(player);
+        var rng = AreaRng(player);
+        for (int i = 0; i < drops.Count; i++)
+        {
+            var drop = drops[i];
+            if (drop.Type.Id.StartsWith("Metadata/Items/Rings/RingB", StringComparison.Ordinal)
+                && drop.Item.Rarity == ItemRarity.Normal)
+                drops[i] = drop with { Item = rolls.Roll(drop.Item, ItemRarity.Rare, rng) };
+        }
+    }
+
+    /// <summary>Tul and Esh share one encounter reward, rolled when the second twin falls.</summary>
     public void OnDrops(DropRoll drop)
     {
         string bossId = drop.Monster.VarietyId;
-        if (bossId == WildBossId)
-        {
-            var rolls = RollsFor(drop.Player);
-            var rng = AreaRng(drop.Player);
-            drop.AddTransform(list =>
-            {
-                for (int i = 0; i < list.Count; i++)
-                {
-                    var d = list[i];
-                    if (d.Type.Id.StartsWith("Metadata/Items/Rings/RingB", StringComparison.Ordinal)
-                        && d.Item.Rarity == ItemRarity.Normal)
-                    {
-                        var rare = rolls.Roll(d.Item, ItemRarity.Rare, rng);
-                        list[i] = new ItemDrops.Drop(rare, d.Type);
-                    }
-                }
-            });
-            return;
-        }
         if (bossId is not (FallenKnightId or HandMageId)) return;
 
         // Dual-boss encounter: always suppress generic/EncounterJewels drops on both kills to prevent double-dropping.

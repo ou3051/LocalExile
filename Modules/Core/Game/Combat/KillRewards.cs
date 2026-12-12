@@ -189,6 +189,13 @@ public static partial class Game
         if (MapModsOf(player)?.Get(Stat.MapMonsterNoDrops) > 0) return [];
         if (!GameEvents.AllowsLoot(player)) return [];
 
+        if (m.Rarity == MonsterRarity.Unique && m.Variety is { } encounterBoss)
+        {
+            var encounterData = DropDataProvider.Default.Current;
+            if (HasDedicatedBossLoot(player, encounterBoss, encounterData))
+                return RollDedicatedBossLoot(player, m, encounterBoss, at, rng, encounterData, award);
+        }
+
         var lootStats = PlayerStatValues(player);
         var league = LeagueFor(player);
         var balance = league.Rules;
@@ -204,26 +211,10 @@ public static partial class Game
                 || BossKits.IsCampaignBoss(variety) || FinalActBossVarieties.Contains(variety.Id));
         List<ItemDrops.Drop> drops = [];
 
-        // The King in the Mists always drops one of four uniques, plus its support gems and card.
-        if (KingInMists.IsBoss3(m.Variety))
-        {
-            drops.AddRange(DropsFor(player).KingInMists(m.Level, rng));
-            if (KingInMists.RollRitualCorpse(m.Level, rng) is { } corpse) drops.Add(corpse);
-        }
-
         if (modded is not { Cancel: true })
         {
-            var sirusRewards = Sirus.Rewards(player, m).ToList();
             if (m.Rarity == MonsterRarity.Unique && m.Variety is { } boss)
             {
-                drops.AddRange(DropsFor(player).EncounterJewels(boss.Id, m.Level, rng, DropDataProvider.Default.Current));
-                // Roll world.db drop_boss_items (fragments, crests, memory echoes, Uber fragments, boss-only currency,
-                // and boss unique pools), skipping bosses owned by dedicated module drop handlers.
-                bool hasDedicatedDrops = KingInMists.IsBoss3(boss)
-                    || sirusRewards.Count > 0
-                    || boss.Id.StartsWith("Metadata/Monsters/LeagueHarvest/", StringComparison.Ordinal);
-                if (!hasDedicatedDrops)
-                    drops.AddRange(DropsFor(player).BossDrops(boss.Id, m.Level, rng, DropDataProvider.Default.Current));
                 if (IsTwilightStrandHillock(player.Layout.Id, boss.Id))
                 {
                     drops.AddRange(DropsFor(player).RollHillockStarterDrop(player.Character.ClassRow, rng));
@@ -269,7 +260,6 @@ public static partial class Game
             var mapCurrencyContext = DropContext.MapCurrency(m.Rarity, isBoss, m.Variety?.Id,
                 areaId: player.Layout.Id, leagueId: league.Id, hardMode: league.HardMode);
             drops.AddRange(ExtraDropsFromMap(player, m.Level, m.Rarity, rng, modded?.Weights, mapCurrencyContext));
-            drops.AddRange(sirusRewards);
         }
 
         if (modded is { Stacks.Count: > 0 }) drops.AddRange(ModStacks(player, modded));

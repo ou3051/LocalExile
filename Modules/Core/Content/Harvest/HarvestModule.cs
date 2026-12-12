@@ -80,7 +80,8 @@ public sealed class HarvestModule : IModule, IDisposable
             await SacredGrove.Tick(player);
             await OshabiEncounter.Tick(player);
         }));
-        GameEvents.Drops.Add(module.Manifest.Id, drop =>
+        GameEvents.Drops.Add(module.Manifest.Id, HarvestLifeforce.Drops);
+        global::Game.EncounterBossRewards.Add(module.Manifest.Id, drop =>
         {
             HarvestLifeforce.Drops(drop);
             OshabiEncounter.Drops(drop);
