@@ -256,6 +256,7 @@ public sealed class DropRoll(Player player, MonsterInfo monster)
     /// A transform that throws is logged and skipped so later transforms and drop placement still run.</summary>
     public void ApplyTransforms(List<ItemDrops.Drop> drops)
     {
+        GameEvents.PrepareLoot(Player, drops);
         if (_transforms is null) return;
         foreach (var transform in Delegate.EnumerateInvocationList(_transforms))
             GameEventOwners.Guard(nameof(DropRoll), nameof(ApplyTransforms), () => transform(drops));

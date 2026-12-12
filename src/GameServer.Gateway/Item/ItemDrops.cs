@@ -399,7 +399,11 @@ public sealed class ItemDrops
     volatile CardAreaIndex? _cardAreaIndex;
     int _minCampaignMapDropLevel = -1;
 
-    public sealed record Drop(Item Item, ItemCatalog.BaseType Type);
+    public sealed record Drop(Item Item, ItemCatalog.BaseType Type)
+    {
+        /// <summary>Keep this prepared drop when an opt-in loot filter prunes or converts the rolled list.</summary>
+        public bool KeepWhenFiltering { get; init; }
+    }
 
     static HashSet<int> DisabledCardRows() => !ClientTables.Has("CurrencyItems") ? []
         : [.. ClientTables.Table("CurrencyItems")

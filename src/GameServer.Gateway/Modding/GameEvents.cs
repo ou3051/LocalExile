@@ -416,6 +416,16 @@ public static class GameEvents
     /// <summary>Whether a subscriber of the connection's league fills the row's sub-area (<see cref="FeatureFilled"/>).</summary>
     public static bool FillsFeature(Player player, string row) => FeatureFilled.For(player).Any(run => run(player, row));
 
+    /// <summary>Prepare rolled monster and container loot before any late drop filtering or conversion.</summary>
+    public static readonly GameEvent<Action<Player, List<ItemDrops.Drop>>> LootPreparing = new();
+
+    internal static void PrepareLoot(Player player, List<ItemDrops.Drop> drops)
+    {
+        if (drops.Count == 0 || !LootPreparing.Any) return;
+        foreach (var (owner, run) in LootPreparing.Subscribers(player))
+            GameEventOwners.Guard(owner, nameof(LootPreparing), () => run(player, drops));
+    }
+
     /// <summary>What a chest or strongbox drops, after the server rolled it and before it lies on the ground: a
     /// subscriber may add, change or remove drops. The kind is "chest", "strongbox" or "corrupted strongbox", the id the
     /// chest's or the box type's own.</summary>
@@ -423,6 +433,7 @@ public static class GameEvents
 
     public static void RunChestDrops(Player player, string kind, string id, List<ItemDrops.Drop> drops)
     {
+        PrepareLoot(player, drops);
         var subscribers = ChestDrops.Snapshot;
         if (subscribers.IsEmpty) return;
         var league = Program.LeagueFor(player);
@@ -783,14 +794,14 @@ public static class GameEvents
     /// <summary>The subscribers' changes to a kill's drops; null when none of this league's changes drops.</summary>
     public static DropRoll? RunDrops(Player player, MonsterInfo monster)
     {
-        if (!Drops.Any) return null;
+        if (!Drops.Any && !LootPreparing.Any) return null;
         DropRoll? roll = null;
         foreach (var (owner, run) in Drops.Subscribers(player))
         {
             roll ??= new DropRoll(player, monster);
             GameEventOwners.Guard(owner, nameof(Drops), () => run(roll));
         }
-        return roll;
+        return roll ?? (LootPreparing.For(player).Any() ? new DropRoll(player, monster) : null);
     }
 
     public static uint RunExperience(Player player, MonsterInfo monster, uint experience)
