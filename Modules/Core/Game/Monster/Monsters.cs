@@ -171,6 +171,11 @@ public static partial class Game
     /// <summary>The sequence of a monster's actions (0x1ab); the client's clip selector is seeded with it.</summary>
     public const ushort MonsterActionSequence = 0xffff;
 
+    const int ExileShadowWitherTotemEffect = 5510;
+
+    public static bool IsMonsterSpawnEnabled(string varietyId) =>
+        varietyId is not ("Metadata/Monsters/Exiles/ExileShadow5" or "Metadata/Monsters/Exiles/ExileShadow5Supporter");
+
     // Predictive only (a lockstep client's chase walk-up swings by its own goal test, StepFrames): how long after its order
     // a melee swing can still turn out not to have begun on the client, and how far inside its reach a monster must be to
     // swing at a walking player (37 cells a second over the order's way to the client). Neither is sourced yet.
@@ -575,6 +580,11 @@ public static partial class Game
         IReadOnlyList<MonsterKitSkill>? ownedKit = null, MonsterModSet? revivedFrom = null, Action<uint>? register = null,
         float visualScale = 1)
     {
+        if (!IsMonsterSpawnEnabled(variety.Id))
+        {
+            if (log) Console.WriteLine($"[gateway] {player.Connection.Remote} skipped disabled monster {variety.Id}");
+            return 0;
+        }
         // Flag 0x02 wakes the object in its create, which only the owned branch sends that way; the other one wakes it separately.
         if (ownedBaseData is not null && owned is null) throw new ArgumentException("base data needs an owned spawn", nameof(ownedBaseData));
         movement ??= MonsterMovement.Default;
@@ -3161,9 +3171,11 @@ public static partial class Game
 
     internal static bool SummonReadyLocked(Player player, uint id, SpawnedMonster m, MonsterAttack a, double now, bool cachedAreaLists)
     {
-        if (a.Summon is null) return true;
+        if (a.Summon is not { } summon) return true;
+        // Ulysses Morvant's Wither totem crashes the client when its actor is created.
+        if (summon.Effect == ExileShadowWitherTotemEffect) return false;
         if (now < m.SummonReadyAt) return false;
-        if (a.Summon.Limit > 0) return true;
+        if (summon.Limit > 0) return true;
         if (!cachedAreaLists) player.Area.SyncLivingMonsters();
         var summons = player.Area.LivingSummons;
         int count = 0;
@@ -3193,6 +3205,7 @@ public static partial class Game
     public static async Task MonsterSummon(Player player, uint id,
         SpawnedMonster m, SkillCatalog.MonsterSummonInfo summon, (int X, int Y)? aim = null)
     {
+        if (summon.Effect == ExileShadowWitherTotemEffect) return;
         summon = ResolveMonsterSummon(player, m, summon);
         if (Monsters.Find(summon.Variety.ToString()) is not { Supported: true } variety)
         {

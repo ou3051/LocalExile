@@ -69,7 +69,8 @@ sealed class RogueExiles
         if (ClientTables.TableOrNull("RogueExiles") is not { } exiles || ClientTables.TableOrNull("MonsterVarieties") is not { } varieties)
             return new([], giants, faridun, []);
         MonsterCatalog.Variety? Variety(int row) =>
-            varieties.Row(row)?.Text("Id") is { } id && Monsters.Find(id) is { Supported: true } variety && variety.Id == id ? variety : null;
+            varieties.Row(row)?.Text("Id") is { } id && global::Game.IsMonsterSpawnEnabled(id)
+                && Monsters.Find(id) is { Supported: true } variety && variety.Id == id ? variety : null;
         foreach (var e in exiles)
         {
             if (e.IntOrNull("MonsterVarietiesKey") is not int row || Variety(row) is not { } variety) continue;
